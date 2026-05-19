@@ -142,8 +142,10 @@ if [ "$ctx_size" -gt 0 ]; then
     bar=""
     i=0; while [ $i -lt $filled ]; do bar="${bar}▰"; i=$((i+1)); done
     i=0; while [ $i -lt $empty  ]; do bar="${bar}▱"; i=$((i+1)); done
-    if   [ "$pct" -ge 80 ]; then color=$C_RED
-    elif [ "$pct" -ge 50 ]; then color=$C_YELLOW
+    # Thresholds are on the rescaled bar (100% = compaction), so red means
+    # "compaction imminent", not "raw window full".
+    if   [ "$pct" -ge 90 ]; then color=$C_RED
+    elif [ "$pct" -ge 60 ]; then color=$C_YELLOW
     else                         color=$C_GREEN
     fi
     # Token display uses real counts and the raw window size; the bar % is
