@@ -153,6 +153,15 @@ elif command -v docker >/dev/null 2>&1; then
 fi
 : "${docker_running:=0}"
 
+# --- running libvirt VMs (qemu:///system and qemu:///session) ---
+# libvirt keeps one <name>.xml per running VM: a glob needs no fork, no cache.
+# Not *.pid: virtiofsd and libvirt itself leave theirs in the same directory.
+vm_running=0
+for f in "${CSL_LIBVIRT_DIR:-/run/libvirt/qemu}"/*.xml \
+         "${CSL_LIBVIRT_SESSION_DIR:-${XDG_RUNTIME_DIR:-/nonexistent}/libvirt/qemu/run}"/*.xml; do
+    [ -e "$f" ] && vm_running=$((vm_running + 1))
+done
+
 # --- render ---
 # Sets $color for a 0-100 usage value: green, yellow from 60, red from 90.
 usage_color() {
@@ -235,6 +244,7 @@ elif [ "$cache_warm" = false ]; then
 fi
 
 [ "$docker_running" -gt 0 ] && add2 "🐳 ${C_CYAN}${docker_running}${C_RESET}"
+[ "$vm_running" -gt 0 ] && add2 "💻 ${C_CYAN}${vm_running}${C_RESET}"
 
 printf '%s%s%s📁 %s%s%s%s%s' \
     "$model_info" "$ctx" "$SEP" \

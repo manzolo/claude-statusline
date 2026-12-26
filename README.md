@@ -6,7 +6,7 @@ A custom statusline for [Claude Code](https://docs.anthropic.com/en/docs/claude-
 
 ```
 Opus 5.6 high │ 🧠 ▰▰▱▱▱ 42% 84K/200K │ 📁 my-project │ 📌 main *3 ↑2 ↓1 │ PR #12
-⏳ 5h 23% →18:30  7d 41% →31/12 │ 🔥 cache 91% │ 🐳 3
+⏳ 5h 23% →18:30  7d 41% →31/12 │ 🔥 cache 91% │ 🐳 3 │ 💻 2
 ```
 
 ## Features
@@ -21,6 +21,7 @@ Opus 5.6 high │ 🧠 ▰▰▱▱▱ 42% 84K/200K │ 📁 my-project │ 📌
 | ⏳ Limits | 5-hour and 7-day usage with reset time/date (Pro/Max plans) |
 | 🔥 / 🧊 Cache | Prompt cache hit ratio, or a warning when it went cold and how many tokens the next message rewrites |
 | 🐳 Docker | Running container count |
+| 💻 libvirt | Running VM count (`qemu:///system` and `qemu:///session`) |
 
 Sections without data are hidden; if the second row is empty, only one is printed.
 Below 100 columns the token counts are dropped.
@@ -91,6 +92,10 @@ curl -fsSL https://raw.githubusercontent.com/manzolo/claude-statusline/main/stat
 ```
 
 3. Restart Claude Code.
+
+Optional: Claude Code runs the script only when something happens in the session,
+so git, Docker and VM counts go stale while it is idle. Add
+`"refreshInterval": 10` to `statusLine` to also refresh every 10 seconds.
 
 ## Requirements
 

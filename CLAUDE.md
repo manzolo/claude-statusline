@@ -7,7 +7,7 @@ Guidance for Claude Code when working in this repo.
 A single POSIX shell script (`statusline-command.sh`) that Claude Code invokes
 on session events (new message, `/compact`, limit resets...; debounced 300 ms).
 It reads a JSON status payload on stdin and writes up to two ANSI-styled rows:
-model · context bar · directory · git · PR, then limits · prompt cache · docker.
+model · context bar · directory · git · PR, then limits · prompt cache · docker · VMs.
 
 `install.sh` deploys the script to `~/.claude/statusline-command.sh` and wires
 it into `~/.claude/settings.json` under the `statusLine` key.
@@ -58,6 +58,14 @@ The bar shows the percentage *toward auto-compaction*, not raw window fill.
   `CSL_COMPACT_THRESHOLD` (default 80, tuned on observed compactions at 80-83%).
 - Token K/K is raw counts (output included) over the raw window size, so 100%
   on the bar does *not* mean used_K == total_K.
+
+## VM count
+
+Counts one `*.xml` per running VM in `/run/libvirt/qemu/` (`qemu:///system`) and
+`$XDG_RUNTIME_DIR/libvirt/qemu/run/` (`qemu:///session`). Not
+`*.pid`: `driver.pid` is libvirt's own, and a VM with a virtiofs share has a
+second one for virtiofsd. No fork, so no cache.
+`CSL_LIBVIRT_DIR` and `CSL_LIBVIRT_SESSION_DIR` override them, for tests.
 
 ## Cache layout
 
