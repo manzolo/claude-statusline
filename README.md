@@ -5,7 +5,7 @@ A custom statusline for [Claude Code](https://docs.anthropic.com/en/docs/claude-
 ## Preview
 
 ```
-Opus 5.6 high │ 🧠 ▰▰▱▱▱ 42% 84K/200K │ 📁 my-project │ 🌿 main *3 ↑2 ↓1 │ PR #12
+Opus 5.6 high │ 🧠 ▰▰▱▱▱ 42% 84K/200K │ 📁 my-project │ 📌 main *3 ↑2 ↓1 │ PR #12
 ⏳ 5h 23% →18:30  7d 41% →31/12 │ 🔥 cache 91% │ 🐳 3
 ```
 
@@ -16,7 +16,7 @@ Opus 5.6 high │ 🧠 ▰▰▱▱▱ 42% 84K/200K │ 📁 my-project │ 🌿
 | Model | Active model, effort level, `fast` when fast mode is on |
 | 🧠 Context | Visual bar + % toward auto-compaction + used/total tokens |
 | 📁 Directory | Current project folder name |
-| 🌿 Git branch | Branch name, dirty file count (`*N`), ahead/behind upstream (`↑N ↓N`) |
+| 📌 Git branch | Branch name, dirty file count (`*N`), ahead/behind upstream (`↑N ↓N`) |
 | PR | Open pull request, clickable, coloured by review state |
 | ⏳ Limits | 5-hour and 7-day usage with reset time/date (Pro/Max plans) |
 | 🔥 / 🧊 Cache | Prompt cache hit ratio, or a warning when it went cold and how many tokens the next message rewrites |

@@ -196,7 +196,7 @@ if [ -n "$branch" ]; then
     [ "$dirty_count" -gt 0 ] && extras="${extras} ${C_YELLOW}*${dirty_count}${C_RESET}"
     [ "$ahead"       -gt 0 ] && extras="${extras} ${C_GREEN}↑${ahead}${C_RESET}"
     [ "$behind"      -gt 0 ] && extras="${extras} ${C_RED}↓${behind}${C_RESET}"
-    branch_info="${SEP}${C_MAGENTA}🌿 ${branch}${C_RESET}${extras}"
+    branch_info="${SEP}📌 ${C_MAGENTA}${branch}${C_RESET}${extras}"
 fi
 
 pr_info=""
