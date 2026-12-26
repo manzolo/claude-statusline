@@ -246,6 +246,18 @@ fi
 [ "$docker_running" -gt 0 ] && add2 "🐳 ${C_CYAN}${docker_running}${C_RESET}"
 [ "$vm_running" -gt 0 ] && add2 "💻 ${C_CYAN}${vm_running}${C_RESET}"
 
+# --- optional local section: first line printed by a script of your own ---
+# It gets the same JSON on stdin, and survives updates of this file.
+local_script=${CSL_LOCAL_SCRIPT:-$HOME/.claude/statusline-local.sh}
+if [ -r "$local_script" ]; then
+    if command -v timeout >/dev/null 2>&1; then
+        local_info=$(printf '%s' "$input" | timeout 2 sh "$local_script" 2>/dev/null | head -n 1)
+    else
+        local_info=$(printf '%s' "$input" | sh "$local_script" 2>/dev/null | head -n 1)
+    fi
+    [ -n "$local_info" ] && add2 "${local_info}${C_RESET}"
+fi
+
 printf '%s%s%s📁 %s%s%s%s%s' \
     "$model_info" "$ctx" "$SEP" \
     "$C_BLUE" "$dir" "$C_RESET" \

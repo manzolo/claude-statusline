@@ -22,6 +22,7 @@ Opus 5.6 high │ 🧠 ▰▰▱▱▱ 42% 84K/200K │ 📁 my-project │ 📌
 | 🔥 / 🧊 Cache | Prompt cache hit ratio, or a warning when it went cold and how many tokens the next message rewrites |
 | 🐳 Docker | Running container count |
 | 💻 libvirt | Running VM count (`qemu:///system` and `qemu:///session`) |
+| Local | Whatever your own `~/.claude/statusline-local.sh` prints (optional) |
 
 Sections without data are hidden; if the second row is empty, only one is printed.
 Below 100 columns the token counts are dropped.
@@ -96,6 +97,19 @@ curl -fsSL https://raw.githubusercontent.com/manzolo/claude-statusline/main/stat
 Optional: Claude Code runs the script only when something happens in the session,
 so git, Docker and VM counts go stale while it is idle. Add
 `"refreshInterval": 10` to `statusLine` to also refresh every 10 seconds.
+
+## Local section
+
+To add something of your own without forking the script, create
+`~/.claude/statusline-local.sh` (or point `CSL_LOCAL_SCRIPT` elsewhere). It is run
+with `sh`, receives the statusline JSON on stdin, and the first line it prints is
+appended to the second row. ANSI colors are fine; print nothing to stay hidden.
+It has 2 seconds to finish, and updates never touch it.
+
+```sh
+#!/bin/sh
+printf '🔑 %s' "$(ssh-add -l 2>/dev/null | grep -c SHA256)"
+```
 
 ## Requirements
 

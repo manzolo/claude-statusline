@@ -67,6 +67,12 @@ Counts one `*.xml` per running VM in `/run/libvirt/qemu/` (`qemu:///system`) and
 second one for virtiofsd. No fork, so no cache.
 `CSL_LIBVIRT_DIR` and `CSL_LIBVIRT_SESSION_DIR` override them, for tests.
 
+## Local section
+
+`~/.claude/statusline-local.sh` (override: `CSL_LOCAL_SCRIPT`) is an optional
+user script: same JSON on stdin, first line of output appended to the second row,
+`timeout 2`, uncached. Machine-specific or private sections go there, not here.
+
 ## Cache layout
 
 - Directory: `/tmp/claude-statusline-<uid>/`
