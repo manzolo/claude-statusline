@@ -5,37 +5,38 @@ A custom statusline for [Claude Code](https://docs.anthropic.com/en/docs/claude-
 ## Preview
 
 ```
-🤖 Opus 4.7 │ 🧠 ▰▰▱▱▱ 42% 84K/200K │ 📁 my-project │ 🌿 main *3 ↑2 ↓1 │ 🐳 containers:3
+Opus 5.6 high │ 🧠 ▰▰▱▱▱ 42% 84K/200K │ 📁 my-project │ 🌿 main *3 ↑2 ↓1 │ PR #12
+⏳ 5h 23% →18:30  7d 41% →31/12 │ 🔥 cache 91% │ 🐳 3
 ```
 
 ## Features
 
 | Section | Description |
 |---------|-------------|
-| 🤖 Model | Active model name (e.g. Opus 4.7, Sonnet 4.6) |
-| 🧠 Context | Visual bar + percentage + used/total tokens |
+| Model | Active model, effort level, `fast` when fast mode is on |
+| 🧠 Context | Visual bar + % toward auto-compaction + used/total tokens |
 | 📁 Directory | Current project folder name |
 | 🌿 Git branch | Branch name, dirty file count (`*N`), ahead/behind upstream (`↑N ↓N`) |
-| 🐳 Docker | Running container count (hidden if 0) |
+| PR | Open pull request, clickable, coloured by review state |
+| ⏳ Limits | 5-hour and 7-day usage with reset time/date (Pro/Max plans) |
+| 🔥 / 🧊 Cache | Prompt cache hit ratio, or a warning when it went cold and how many tokens the next message rewrites |
+| 🐳 Docker | Running container count |
+
+Sections without data are hidden; if the second row is empty, only one is printed.
+Below 100 columns the token counts are dropped.
 
 Git and Docker checks are cached for ~3s in `/tmp/claude-statusline-<uid>/` to keep renders fast on large repos.
 
-Context bar colors:
-- **Green** < 50%
-- **Yellow** 50-79%
-- **Red** >= 80%
+Colors of the context bar and of the limits:
+- **Green** < 60%
+- **Yellow** 60-89%
+- **Red** >= 90%
 
-The percentage is anchored to Claude Code's auto-compact threshold rather
-than the raw context window size — `/compact` typically triggers around
-80% of the window, so the top ~20% is unreachable in practice. The bar
-reaches **100%** right when compaction is about to fire. The `K/K`
-counter still reports the **raw** token usage against the **raw** window
-size (e.g. `87K/1000K` on a 1M window), so you can see absolute usage at
-a glance while the bar tells you how close compaction is.
-
-Override the threshold with `CSL_COMPACT_THRESHOLD` (default `80`,
-percent of `context_window_size`). Set it to `100` to disable the
-rescaling and display raw window fill.
+The context bar reaches **100%** when auto-compaction is about to fire. Since
+Claude Code 2.1.336 this is the percentage Claude Code reports itself. On older
+versions the script estimates it from the raw window, assuming compaction at 80%:
+`CSL_COMPACT_THRESHOLD` overrides that value and has no effect on newer versions.
+The `K/K` counter always shows raw tokens against the raw window size.
 
 ## Quick Install
 

@@ -5,8 +5,9 @@ Guidance for Claude Code when working in this repo.
 ## What this is
 
 A single POSIX shell script (`statusline-command.sh`) that Claude Code invokes
-on every UI render. It reads a JSON status payload on stdin and writes one
-ANSI-styled line to stdout: model · context bar · directory · git · docker.
+on session events (new message, `/compact`, limit resets...; debounced 300 ms).
+It reads a JSON status payload on stdin and writes up to two ANSI-styled rows:
+model · context bar · directory · git · PR, then limits · prompt cache · docker.
 
 `install.sh` deploys the script to `~/.claude/statusline-command.sh` and wires
 it into `~/.claude/settings.json` under the `statusLine` key.
@@ -19,22 +20,27 @@ it into `~/.claude/settings.json` under the `statusLine` key.
 - **Performance matters.** The script runs on every render. Each subprocess
   (`jq`, `git`, `docker`, `stat`) costs a fork+exec. Don't add fork-heavy
   steps without caching them.
-- **Output is one line, no trailing newline.** Final `printf` must not end
-  with `\n` — Claude Code appends its own framing.
+- **At most two rows, no trailing newline.** The second row is printed only if
+  it has content.
+- **Always exit 0.** A non-zero exit code makes Claude Code blank the statusline.
 
 ## Input JSON shape
 
-Fields the script reads from stdin (all optional, defaults in the jq block):
+Reference: https://code.claude.com/docs/en/statusline
+
+Fields the script reads from stdin (all optional, defaults in the jq block; the
+order of the jq list and of the `read` list must match):
 
 ```
-.cwd
+.version
+.workspace.current_dir (fallback .cwd)
 .model.display_name
-.context_window.context_window_size
-.context_window.used_percentage
-.context_window.current_usage.input_tokens
-.context_window.current_usage.cache_creation_input_tokens
-.context_window.current_usage.cache_read_input_tokens
-.context_window.current_usage.output_tokens
+.effort.level, .fast_mode
+.context_window.{context_window_size,used_percentage}
+.context_window.current_usage.{input,cache_creation_input,cache_read_input,output}_tokens
+.rate_limits.{five_hour,seven_day}.{used_percentage,resets_at}
+.prompt_cache.{caching_observed,warm,hit_ratio,recache_tokens_if_cold}
+.pr.{number,url,review_state}
 ```
 
 `used_percentage` may be a float — `| floor` in jq keeps shell arithmetic
@@ -43,27 +49,15 @@ degrade silently.
 
 ## Context-percentage display
 
-The bar shows percentage *toward auto-compaction*, not raw window fill.
-Claude Code auto-compacts at roughly 80% of `context_window_size`, so the
-top ~20% of the raw window is unreachable in practice. We rescale:
+The bar shows the percentage *toward auto-compaction*, not raw window fill.
 
-- `raw_pct = max(api_used_percentage, sum(current_usage tokens) / ctx_size)`
-- `displayed_pct = clamp(raw_pct * 100 / CSL_COMPACT_THRESHOLD, 0..100)`
-- Token K/K shows the **raw** counts and the **raw** window size (e.g.
-  `87K/1000K` on a 1M window). The percentage and the K/K intentionally
-  describe two different things: the bar is "% toward compaction"; the
-  K/K is "absolute usage / absolute window". 100% on the bar therefore
-  does *not* mean used_K == total_K — it means /compact is imminent.
-
-`CSL_COMPACT_THRESHOLD` (env var, default `80`) is the only knob. Setting
-it to `100` disables the rescaling and shows raw window fill. Don't change
-the default without an empirical observation — the user fine-tuned 80
-against actual compaction triggers between 80–83%.
-
-No JSON field exposes the real compaction threshold; the docs only confirm
-`exceeds_200k_tokens` (a fixed 200K flag, not the compaction trigger).
-If Anthropic ever adds an `auto_compact_threshold` field, prefer it over
-the env var.
+- Claude Code >= 2.1.336: `used_percentage` is already relative to the
+  auto-compact window. Use it as is; rescaling it again overstates by 25%.
+- Older versions: it was relative to `context_window_size`, so the script takes
+  `max(used_percentage, tokens / ctx_size)` and divides by
+  `CSL_COMPACT_THRESHOLD` (default 80, tuned on observed compactions at 80-83%).
+- Token K/K is raw counts (output included) over the raw window size, so 100%
+  on the bar does *not* mean used_K == total_K.
 
 ## Cache layout
 
@@ -91,7 +85,7 @@ directory names) and is the bug the rewrite fixed.
 Pipe a representative payload to the script and eyeball the output:
 
 ```sh
-echo '{"cwd":"/tmp","model":{"display_name":"Claude Opus 4.7"},"context_window":{"context_window_size":200000,"used_percentage":42,"current_usage":{"input_tokens":10000,"cache_creation_input_tokens":5000,"cache_read_input_tokens":60000,"output_tokens":2000}}}' \
+echo '{"version":"2.1.358","cwd":"/tmp","model":{"display_name":"Claude Opus 5.6"},"context_window":{"context_window_size":200000,"used_percentage":42,"current_usage":{"input_tokens":10000,"cache_creation_input_tokens":5000,"cache_read_input_tokens":60000,"output_tokens":2000}}}' \
   | ./statusline-command.sh; echo
 ```
 

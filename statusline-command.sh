@@ -13,27 +13,45 @@ C_MAGENTA="${ESC}[35m"
 C_CYAN="${ESC}[36m"
 SEP=" ${C_DIM}│${C_RESET} "
 TAB=$(printf '\t')
+BEL=$(printf '\007')
 
 input=$(cat)
 
 if ! command -v jq >/dev/null 2>&1; then
-    printf '%s🤖 (install jq)%s' "$C_RED" "$C_RESET"
+    printf '%sstatusline: install jq%s' "$C_RED" "$C_RESET"
     exit 0
 fi
 
 # --- single jq invocation, one field per line ---
 fields=$(printf '%s' "$input" | jq -r '
-    .cwd // "",
+    # used_percentage is relative to the auto-compact window since 2.1.336;
+    # an unknown version is treated as current.
+    ((.version // "") | [scan("[0-9]+") | tonumber] | .[0:3]
+        | if length < 3 or . >= [2,1,336] then 1 else 0 end),
+    (.workspace.current_dir // .cwd // ""),
     (.model.display_name // ""),
     (.context_window.context_window_size // 0 | floor),
     (.context_window.used_percentage // 0 | floor),
     (.context_window.current_usage.input_tokens // 0 | floor),
     (.context_window.current_usage.cache_creation_input_tokens // 0 | floor),
     (.context_window.current_usage.cache_read_input_tokens // 0 | floor),
-    (.context_window.current_usage.output_tokens // 0 | floor)
+    (.context_window.current_usage.output_tokens // 0 | floor),
+    (.effort.level // ""),
+    (.fast_mode // false),
+    (.rate_limits.five_hour.used_percentage | if . == null then "" else floor end),
+    (.rate_limits.five_hour.resets_at | if . == null then "" else (try strflocaltime("%H:%M") catch "") end),
+    (.rate_limits.seven_day.used_percentage | if . == null then "" else floor end),
+    (.rate_limits.seven_day.resets_at | if . == null then "" else (try strflocaltime("%d/%m") catch "") end),
+    (.prompt_cache | if . == null or .caching_observed != true then "" else .warm end),
+    (.prompt_cache.hit_ratio | if . == null then "" else . * 100 | floor end),
+    (.prompt_cache.recache_tokens_if_cold // 0 | floor),
+    (.pr.number // ""),
+    (.pr.url // ""),
+    (.pr.review_state // "")
 ' 2>/dev/null)
 
 {
+    IFS= read -r pct_is_compact
     IFS= read -r cwd
     IFS= read -r model
     IFS= read -r ctx_size
@@ -42,40 +60,42 @@ fields=$(printf '%s' "$input" | jq -r '
     IFS= read -r cache_c
     IFS= read -r cache_r
     IFS= read -r output_t
+    IFS= read -r effort
+    IFS= read -r fast_mode
+    IFS= read -r h5_pct
+    IFS= read -r h5_reset
+    IFS= read -r d7_pct
+    IFS= read -r d7_reset
+    IFS= read -r cache_warm
+    IFS= read -r cache_hit
+    IFS= read -r cache_cold_t
+    IFS= read -r pr_num
+    IFS= read -r pr_url
+    IFS= read -r pr_state
 } <<EOF
 $fields
 EOF
 
-: "${ctx_size:=0}" "${api_pct:=0}"
+: "${pct_is_compact:=1}" "${ctx_size:=0}" "${api_pct:=0}" "${cache_cold_t:=0}"
 : "${input_t:=0}" "${cache_c:=0}" "${cache_r:=0}" "${output_t:=0}"
 
-# --- context % normalized to auto-compact threshold ---
-# Claude Code auto-compacts at ~80% of context_window_size; the raw window is
-# never fully usable. We display the percentage *toward compaction*, so the
-# bar reaches 100% right when /compact would fire. Override the threshold
-# (in % of context_window_size) via CSL_COMPACT_THRESHOLD.
-COMPACT_THRESHOLD=${CSL_COMPACT_THRESHOLD:-80}
-
-# Raw % of full window (max of API value and token-based estimate, since
-# the API's used_percentage excludes output_tokens).
+# --- context % toward auto-compaction ---
 total=$((input_t + cache_c + cache_r + output_t))
-raw_calc=0
-if [ "$ctx_size" -gt 0 ] && [ "$total" -gt 0 ]; then
-    raw_calc=$((total * 100 / ctx_size))
-fi
-if [ "$api_pct" -gt "$raw_calc" ]; then
-    raw_pct=$api_pct
+if [ "$pct_is_compact" = 1 ]; then
+    # Claude Code >= 2.1.336 already reports the % of the auto-compact window.
+    used=$api_pct
 else
-    raw_pct=$raw_calc
+    # Older versions report the % of the raw window: rescale it so that 100%
+    # means "compaction is about to fire" (threshold in % of the raw window).
+    COMPACT_THRESHOLD=${CSL_COMPACT_THRESHOLD:-80}
+    used=$api_pct
+    if [ "$ctx_size" -gt 0 ]; then
+        raw_calc=$((total * 100 / ctx_size))
+        [ "$raw_calc" -gt "$used" ] && used=$raw_calc
+    fi
+    [ "$COMPACT_THRESHOLD" -gt 0 ] && used=$((used * 100 / COMPACT_THRESHOLD))
 fi
-
-# Normalize against compaction threshold, clamp at 100.
-if [ "$COMPACT_THRESHOLD" -gt 0 ]; then
-    used=$((raw_pct * 100 / COMPACT_THRESHOLD))
-    [ "$used" -gt 100 ] && used=100
-else
-    used=$raw_pct
-fi
+[ "$used" -gt 100 ] && used=100
 
 # --- cache helpers (TTL = 3s) ---
 CACHE_TTL=3
@@ -106,7 +126,7 @@ if [ -n "$cwd" ]; then
     elif git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         branch=$(git -C "$cwd" symbolic-ref --short HEAD 2>/dev/null \
                  || git -C "$cwd" rev-parse --short HEAD 2>/dev/null)
-        dirty_count=$(git -C "$cwd" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
+        dirty_count=$(git --no-optional-locks -C "$cwd" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
         ab=$(git -C "$cwd" rev-list --left-right --count @{u}...HEAD 2>/dev/null)
         if [ -n "$ab" ]; then
             behind=${ab%%${TAB}*}
@@ -123,14 +143,31 @@ docker_running=0
 if [ "$(file_age "$docker_cache")" -lt "$CACHE_TTL" ]; then
     docker_running=$(cat "$docker_cache" 2>/dev/null)
 elif command -v docker >/dev/null 2>&1; then
-    docker_running=$(docker ps -q 2>/dev/null | wc -l | tr -d ' ')
+    # A stuck daemon must not blank the whole statusline.
+    if command -v timeout >/dev/null 2>&1; then
+        docker_running=$(timeout 2 docker ps -q 2>/dev/null | wc -l | tr -d ' ')
+    else
+        docker_running=$(docker ps -q 2>/dev/null | wc -l | tr -d ' ')
+    fi
     [ -n "$cache_dir" ] && printf '%s' "$docker_running" > "$docker_cache" 2>/dev/null
 fi
 : "${docker_running:=0}"
 
 # --- render ---
-short_model=$(printf '%s' "$model" | sed 's/^Claude //')
-dir=$(basename "$cwd" 2>/dev/null)
+# Sets $color for a 0-100 usage value: green, yellow from 60, red from 90.
+usage_color() {
+    if   [ "$1" -ge 90 ]; then color=$C_RED
+    elif [ "$1" -ge 60 ]; then color=$C_YELLOW
+    else                       color=$C_GREEN
+    fi
+}
+
+: "${model:=Claude}"
+model_info="${C_CYAN}${model#Claude }${C_RESET}"
+[ -n "$effort" ] && model_info="${model_info} ${C_DIM}${effort}${C_RESET}"
+[ "$fast_mode" = true ] && model_info="${model_info} ${C_YELLOW}fast${C_RESET}"
+dir=${cwd##*/}
+: "${dir:=/}"
 
 ctx=""
 if [ "$ctx_size" -gt 0 ]; then
@@ -142,17 +179,15 @@ if [ "$ctx_size" -gt 0 ]; then
     bar=""
     i=0; while [ $i -lt $filled ]; do bar="${bar}▰"; i=$((i+1)); done
     i=0; while [ $i -lt $empty  ]; do bar="${bar}▱"; i=$((i+1)); done
-    # Thresholds are on the rescaled bar (100% = compaction), so red means
-    # "compaction imminent", not "raw window full".
-    if   [ "$pct" -ge 90 ]; then color=$C_RED
-    elif [ "$pct" -ge 60 ]; then color=$C_YELLOW
-    else                         color=$C_GREEN
-    fi
+    usage_color "$pct"
     # Token display uses real counts and the raw window size; the bar % is
     # normalized to compaction so 100% ≠ ctx_size by design.
     total_k=$(( (ctx_size + 500) / 1000 ))
     used_k=$(( (total + 500) / 1000 ))
-    ctx="${SEP}🧠 ${color}${bar} ${pct}% ${used_k}K/${total_k}K${C_RESET}"
+    ctx="${SEP}🧠 ${color}${bar} ${pct}%"
+    # Drop the token counts on narrow terminals.
+    [ "${COLUMNS:-120}" -ge 100 ] && ctx="${ctx} ${used_k}K/${total_k}K"
+    ctx="${ctx}${C_RESET}"
 fi
 
 branch_info=""
@@ -164,13 +199,46 @@ if [ -n "$branch" ]; then
     branch_info="${SEP}${C_MAGENTA}🌿 ${branch}${C_RESET}${extras}"
 fi
 
-docker_info=""
-if [ "$docker_running" -gt 0 ]; then
-    docker_info="${SEP}🐳 ${C_CYAN}containers:${docker_running}${C_RESET}"
+pr_info=""
+if [ -n "$pr_num" ]; then
+    case $pr_state in
+        approved)          color=$C_GREEN ;;
+        changes_requested) color=$C_RED ;;
+        draft)             color=$C_DIM ;;
+        *)                 color=$C_YELLOW ;;
+    esac
+    # OSC 8 hyperlink (Ctrl/Cmd+click); plain text where unsupported.
+    pr_info="${SEP}${color}${ESC}]8;;${pr_url}${BEL}PR #${pr_num}${ESC}]8;;${BEL}${C_RESET}"
 fi
 
-printf '%s🤖 %s%s%s%s%s📁 %s%s%s%s' \
-    "$C_CYAN" "$short_model" "$C_RESET" \
-    "$ctx" "$SEP" \
+# --- second row: consumption; every section is optional ---
+row2=""
+add2() { row2="${row2:+${row2}${SEP}}$1"; }
+
+limits=""
+if [ -n "$h5_pct" ]; then
+    usage_color "$h5_pct"
+    limits="5h ${color}${h5_pct}%${C_RESET}${h5_reset:+ ${C_DIM}→${h5_reset}${C_RESET}}"
+fi
+if [ -n "$d7_pct" ]; then
+    usage_color "$d7_pct"
+    limits="${limits:+${limits}  }7d ${color}${d7_pct}%${C_RESET}${d7_reset:+ ${C_DIM}→${d7_reset}${C_RESET}}"
+fi
+[ -n "$limits" ] && add2 "⏳ ${limits}"
+
+if [ "$cache_warm" = true ]; then
+    [ -n "$cache_hit" ] && add2 "🔥 ${C_DIM}cache ${cache_hit}%${C_RESET}"
+elif [ "$cache_warm" = false ]; then
+    cold="cache cold"
+    [ "$cache_cold_t" -gt 0 ] && cold="${cold} ($(( (cache_cold_t + 500) / 1000 ))K to rewrite)"
+    add2 "🧊 ${C_YELLOW}${cold}${C_RESET}"
+fi
+
+[ "$docker_running" -gt 0 ] && add2 "🐳 ${C_CYAN}${docker_running}${C_RESET}"
+
+printf '%s%s%s📁 %s%s%s%s%s' \
+    "$model_info" "$ctx" "$SEP" \
     "$C_BLUE" "$dir" "$C_RESET" \
-    "$branch_info" "$docker_info"
+    "$branch_info" "$pr_info"
+[ -n "$row2" ] && printf '\n%s' "$row2"
+exit 0
